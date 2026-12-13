@@ -6,6 +6,7 @@ extension PeerItem {
         guard !connected else { return self }
         var item = self
         item.path = online ? .unknown : .offline
+        item.lan = false
         item.latencyMs = nil
         item.directAddress = nil
         return item
@@ -48,10 +49,11 @@ private extension PeerItem {
 private struct PathBadge: View {
     @Environment(\.colorScheme) private var colorScheme
     let path: PeerItem.Path
+    var lan = false
 
     private var style: (title: String, color: Color) {
         switch path {
-        case .direct: return ("直连", colorScheme == .dark ? .green : Color(red: 0.04, green: 0.43, blue: 0.24))
+        case .direct: return (lan ? "局域网直连" : "直连", colorScheme == .dark ? .green : Color(red: 0.04, green: 0.43, blue: 0.24))
         case .relay: return ("中继", colorScheme == .dark ? .orange : Color(red: 0.64, green: 0.30, blue: 0.01))
         case .offline: return ("离线", .secondary)
         case .unknown: return ("在线", .secondary)
@@ -87,7 +89,7 @@ struct PeerRow: View {
                     identity.fixedSize(horizontal: true, vertical: false)
                     Spacer(minLength: 0)
                     VStack(alignment: .trailing, spacing: 4) {
-                        PathBadge(path: peer.path)
+                        PathBadge(path: peer.path, lan: peer.lan)
                         connectionNote
                     }
                     .fixedSize(horizontal: true, vertical: false)
@@ -95,7 +97,7 @@ struct PeerRow: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     identity
-                    PathBadge(path: peer.path)
+                    PathBadge(path: peer.path, lan: peer.lan)
                     connectionNote
                 }
             }
@@ -145,7 +147,7 @@ struct PeerDetailView: View {
 
                 Section("连接信息") {
                     LabeledContent("路径") {
-                        PathBadge(path: peer.path)
+                        PathBadge(path: peer.path, lan: peer.lan)
                     }
                     InfoRow(title: "直连地址", value: peer.directAddress)
                     InfoRow(title: "延迟", value: peer.latency)

@@ -110,12 +110,14 @@ struct TunnelStatus: Codable {
         var path: String
         var addr: String?
         var latencyMs: Double?
+        /// 直连地址在局域网内（direct 时显示"局域网直连"）
+        var lan: Bool?
         var lossPct: Double?
         var rxBytes: UInt64?
         var txBytes: UInt64?
 
         enum CodingKeys: String, CodingKey {
-            case name, ip, os, online, path, addr
+            case name, ip, os, online, path, addr, lan
             case dnsName = "dns_name"
             case lastSeen = "last_seen"
             case latencyMs = "latency_ms"

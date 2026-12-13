@@ -21,6 +21,8 @@ struct PeerItem: Identifiable, Hashable {
     var os: String
     var online: Bool
     var path: Path
+    /// 直连地址在局域网内（path 为 direct 时显示"局域网直连"）
+    var lan = false
     var latencyMs: Double?
     /// 直连地址（如 192.168.1.8:41700）
     var directAddress: String?
@@ -284,7 +286,7 @@ final class AppModel: ObservableObject {
             peers = (s.peers ?? []).map { p in
                 PeerItem(name: p.name, dnsName: p.dnsName, ip: p.ip, os: p.os ?? "", online: p.online,
                          path: p.path == "direct" ? .direct : p.path == "relay" ? .relay : .offline,
-                         latencyMs: p.latencyMs, directAddress: p.addr, lastSeen: Self.valid(p.lastSeen))
+                         lan: p.lan ?? false, latencyMs: p.latencyMs, directAddress: p.addr, lastSeen: Self.valid(p.lastSeen))
             }.sorted(by: Self.order)
         } else if let nm = netmap {
             let me = nm.selfNode
@@ -332,7 +334,7 @@ final class AppModel: ObservableObject {
         vpn = .connected
         let now = Date()
         peers = [
-            PeerItem(name: "mac-mini", dnsName: "mac-mini.mesh", ip: "10.88.0.2", os: "darwin", online: true, path: .direct, latencyMs: 4.2, directAddress: "192.168.1.20:41700", lastSeen: now),
+            PeerItem(name: "mac-mini", dnsName: "mac-mini.mesh", ip: "10.88.0.2", os: "darwin", online: true, path: .direct, lan: true, latencyMs: 4.2, directAddress: "192.168.1.20:41700", lastSeen: now),
             PeerItem(name: "nas", dnsName: "nas.mesh", ip: "10.88.0.5", os: "linux", online: true, path: .relay, latencyMs: 38.5, directAddress: nil, lastSeen: now),
             PeerItem(name: "office-pc", dnsName: "office-pc.mesh", ip: "10.88.0.7", os: "windows", online: true, path: .direct, latencyMs: 12.9, directAddress: "203.0.113.8:41700", lastSeen: now),
             PeerItem(name: "old-laptop", dnsName: "old-laptop.mesh", ip: "10.88.0.9", os: "linux", online: false, path: .offline, latencyMs: nil, directAddress: nil, lastSeen: now.addingTimeInterval(-86400 * 3)),
