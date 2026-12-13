@@ -85,9 +85,14 @@ struct TunnelStatus: Codable {
     var dnsName: String?
     var magicDNS: String?
     var peers: [PeerInfo]?
+    /// 扩展进程内存占用与剩余量（MB），由 iOS 扩展附加
+    var memoryMB: Double?
+    var memoryAvailableMB: Double?
 
     enum CodingKeys: String, CodingKey {
         case state, error, version, server, user, prefix, nat, peers
+        case memoryMB = "ios_memory_mb"
+        case memoryAvailableMB = "ios_memory_available_mb"
         case selfNode = "self"
         case relayConnected = "relay_connected"
         case dnsName = "dns_name"

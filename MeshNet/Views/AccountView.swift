@@ -15,6 +15,9 @@ struct AccountView: View {
 
             Section {
                 NavigationLink("扩展日志") { TunnelLogView() }
+                if let m = model.tunnelMemory {
+                    InfoRow(title: "扩展内存", value: String(format: "%.1f MB（剩余 %.1f MB）", m.used, m.available))
+                }
                 InfoRow(title: "应用版本", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
             }
 

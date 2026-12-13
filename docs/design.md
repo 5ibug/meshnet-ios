@@ -88,7 +88,7 @@ Swift 侧用 `Codable` 读写，未知字段原样保留（Go 侧以后加字段
 ## 3. 复用 Go 核心：gomobile bind
 
 - Go 的 `internal/` 只能被同一路径前缀下的包 import，所以 Go 仓库需要新增一个对外的门面包，例如 `github.com/5ibug/meshnet/mobile`，由它调用 `internal/client` 等。gomobile 只绑定这一个包。
-- 产物：`gomobile bind -target=ios,iossimulator -iosversion 16 -o Mesh.xcframework ./mobile`，放到本仓库 `Frameworks/Mesh.xcframework`（不提交，用脚本从 Go 仓库构建）。
+- 产物：`gomobile bind -target=ios,iossimulator -iosversion 16 -o Mesh.xcframework`，放到本仓库 `Frameworks/Mesh.xcframework`（不提交，用 `scripts/build-core.sh` 构建；目前门面原型在本仓库 `go/`，见 9.1）。
 - 只链接进扩展 target。扩展代码用 `#if canImport(Mesh)` 隔离：没有 framework 时扩展也能编译，启动时报"核心未集成"。
 - 备选：如果 gomobile 产物有问题，可改用 `go build -buildmode=c-archive` + 手写 C 头文件（WireGuard 官方应用的做法），门面 API 不变。
 - Android 可以直接复用同一个门面包（`gomobile bind -target=android`），平台差异放在 `Host` 回调里（见 7.1）。
@@ -216,9 +216,25 @@ Android 共用：同一个 `mobile` 包，Android 的 `Host.ProtectFD` 调 `VpnS
 | 设备 / 签名 | 结果 |
 |---|---|
 | iPhone 14 Pro，免费 Personal Team（`Config/FreeTeam.entitlements`，无 VPN、无 App Group） | 浏览器授权登录成功，拿到虚拟 IP，设备列表（在线/离线）正常；VPN 显示"没有 VPN 权限" |
-| iPhone 18 Pro，付费账号 Ad Hoc 描述文件（`scripts/sign-adhoc.sh`） | 只有一个 App ID 的描述文件也能同时签主程序和扩展，系统接受安装；添加 VPN 配置、启动扩展、扩展经 App Group 读到登录状态都正常；停在"网络核心尚未集成"（预期） |
+| iPhone 18 Pro，付费账号 Ad Hoc 描述文件（`scripts/sign-adhoc.sh`） | 只有一个 App ID 的描述文件也能同时签主程序和扩展，系统接受安装；添加 VPN 配置、启动扩展、扩展经 App Group 读到登录状态都正常 |
+| 同上，接入 Go 核心（`go/` 门面原型） | **连通**：已连接、中继服务器已连接；到局域网内的 Mac 为 P2P 直连（32 ms），到其他设备走中继；从 Mac `ping` 手机虚拟 IP 0% 丢包 |
 
-结论：iOS 侧除 Go 核心外的链路已全部打通，下一步只差 Go 门面包（第 7 章）。
+### 9.1 Go 门面原型（`go/`）
+
+为了不改 Go 仓库又能先在真机上验证，门面包暂时放在本仓库 `go/`：模块路径取 `github.com/5ibug/meshnet/mobile`，
+用 `replace` 只读引用 `../meshnet`。Go 的 `internal` 可见性按导入路径前缀判断，所以它能直接调用 `internal/client`。
+`scripts/build-core.sh` 用 gomobile 把它打成 `Frameworks/Mesh.xcframework`，扩展通过 `#if canImport(Mesh)` 自动启用。
+
+原型里已经处理的 iOS 特有问题：
+- `tunHolder`（`go/tunhold.go`）：`client.Backend` 每次断线重连都会重建并关闭网卡，而 iOS 的 utun 只能由系统建一次。
+  持有者只读取一个真实 utun，每次连接给一个"视图"；视图的 `Close` 只结束旧 wireguard 设备的读取，不关闭 utun。
+- 内存（`go/memory_ios.go`）：`GOMAXPROCS(2)`、`SetMemoryLimit(28MB)`、wireguard-go 队列 1024 → 256。
+- `ListenAddr=":41700"`：指定端口时核心不做端口映射（iOS 拿不到默认网关）。
+- `OnNetMap` 收集对端子网路由，变化时调 `Host.UpdateRoutes` 刷新 `includedRoutes`。
+- 尚未做（需要 Go 仓库改动，见第 7 章）：`NetworkChanged` 立即重建连接（现在靠核心 5 秒一次的网卡轮询）、
+  `ErrUnauthorized` 清令牌、构建标签排除 iOS 的桌面代码、magicsock/relay 队列可配。
+
+门面搬进 Go 仓库的 `mobile/` 后，删除本仓库 `go/`，`scripts/build-core.sh` 的 `PKG_DIR` 指向 Go 仓库即可。
 
 ## 10. 阶段计划
 

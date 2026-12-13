@@ -61,6 +61,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var peers: [PeerItem] = []
     /// 是否连着中继服务器（VPN 已连接时才有意义）
     @Published private(set) var relayConnected = false
+    /// VPN 扩展的内存占用与剩余量（MB，已连接时才有）
+    @Published private(set) var tunnelMemory: (used: Double, available: Double)?
     /// 最近一次出错信息（界面以提示条显示，dismissError 清除）
     @Published var errorMessage: String?
     /// 是否显示应用内浏览器（登录授权页）。登录成功后自动关闭。
@@ -278,6 +280,7 @@ final class AppModel: ObservableObject {
         if let s = tunnelStatus, let me = s.selfNode {
             selfInfo = SelfInfo(name: me.name, ip: me.ip, dnsName: s.dnsName, user: s.user ?? st?.user ?? "", server: s.server ?? st?.server ?? "")
             relayConnected = s.relayConnected ?? false
+            tunnelMemory = s.memoryMB.map { ($0, s.memoryAvailableMB ?? 0) }
             peers = (s.peers ?? []).map { p in
                 PeerItem(name: p.name, dnsName: p.dnsName, ip: p.ip, os: p.os ?? "", online: p.online,
                          path: p.path == "direct" ? .direct : p.path == "relay" ? .relay : .offline,
@@ -287,6 +290,7 @@ final class AppModel: ObservableObject {
             let me = nm.selfNode
             selfInfo = SelfInfo(name: me.name, ip: me.ip, dnsName: Self.fqdn(me.name), user: st?.user ?? "", server: st?.server ?? "")
             relayConnected = false
+            tunnelMemory = nil
             peers = (nm.peers ?? []).map { n in
                 PeerItem(name: n.name, dnsName: Self.fqdn(n.name), ip: n.ip, os: n.os, online: n.online,
                          path: n.online ? .unknown : .offline, latencyMs: nil, directAddress: nil, lastSeen: Self.valid(n.lastSeen))

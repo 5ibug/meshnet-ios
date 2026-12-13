@@ -12,11 +12,19 @@
 | `MeshNetTunnel/` | Packet Tunnel 扩展：运行 Go 网络核心 |
 | `Shared/` | 两者共用：App Group 路径、`state.json`、控制服务器 API、IPC |
 | `Config/` | Info.plist、entitlements |
-| `scripts/build-core.sh` | 从 Go 仓库构建 `Frameworks/Mesh.xcframework` |
+| `go/` | Go 核心门面原型（gomobile 绑定，只读引用 `../meshnet`），见 design.md 9.1 |
+| `scripts/build-core.sh` | 用 gomobile 构建 `Frameworks/Mesh.xcframework` |
+| `scripts/sign-adhoc.sh` | 用描述文件 + p12 重签名，Ad Hoc 真机测试 |
 
 ## 构建
 
 需要 Xcode 16 及以上（工程使用文件夹同步组，新增文件不用改工程）。
+
+先构建 Go 核心（需要 gomobile，Go 仓库放在 `../meshnet`）。没有 `Frameworks/Mesh.xcframework` 时也能编译，只是 VPN 扩展启动会报"网络核心尚未集成"。
+
+```sh
+scripts/build-core.sh
+```
 
 ```sh
 xcodebuild -project MeshNet.xcodeproj -scheme MeshNet \
@@ -25,7 +33,19 @@ xcodebuild -project MeshNet.xcodeproj -scheme MeshNet \
 
 - 模拟器能运行主程序（登录、设备列表），不能运行 VPN 扩展。
 - 调试启动参数（仅 Debug）：`-MeshDemo` 显示演示数据，`-MeshDemoLogin` 显示等待批准页。
-- 真机连接需要付费 Apple Developer 账号（Network Extension 能力），以及 Go 侧的 `mobile` 门面包；在 Xcode 里给两个 target 选择 Team 即可。
+- 真机连接需要付费 Apple Developer 账号（Network Extension 能力）；在 Xcode 里给两个 target 选择 Team 即可，或用下面的 Ad Hoc 重签名。
+
+## Ad Hoc 真机测试（现成的描述文件 + p12）
+
+Bundle ID 前缀和 App Group 必须与描述文件一致；只有一个 App ID 的描述文件也能同时签主程序和扩展。
+
+```sh
+xcodebuild -project MeshNet.xcodeproj -scheme MeshNet -configuration Release -destination 'generic/platform=iOS' \
+  -derivedDataPath build/adhoc CODE_SIGNING_ALLOWED=NO MESH_BUNDLE_PREFIX=<Bundle ID> MESH_APP_GROUP=<App Group> build
+cp -R build/adhoc/Build/Products/Release-iphoneos/MeshNet.app /tmp/
+scripts/sign-adhoc.sh /tmp/MeshNet.app <profile.mobileprovision> <certificate.p12> <密码文件> <App Group>
+xcrun devicectl device install app --device <设备 UDID> /tmp/MeshNet.app
+```
 
 ## 免费账号真机调试
 

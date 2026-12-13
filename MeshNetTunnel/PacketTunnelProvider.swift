@@ -7,6 +7,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, TunnelEngineHost {
     private var engine: TunnelEngine?
     private var pathMonitor: NWPathMonitor?
     private var memoryPressure: DispatchSourceMemoryPressure?
+    private var memoryTimer: DispatchSourceTimer?
     private var startCompletion: ((Error?) -> Void)?
     private let queue = DispatchQueue(label: "net.5ibug.meshnet.tunnel")
 
@@ -48,6 +49,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, TunnelEngineHost {
         log("停止隧道，原因 \(reason.rawValue)")
         pathMonitor?.cancel()
         memoryPressure?.cancel()
+        memoryTimer?.cancel()
         engine?.stop(userInitiated: reason == .userInitiated)
         writeStatus(engine?.statusJSON())
         engine = nil
@@ -61,7 +63,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, TunnelEngineHost {
         }
         switch cmd.cmd {
         case .status:
-            completionHandler?(Data((engine?.statusJSON() ?? "{}").utf8))
+            completionHandler?(Self.withMemory(engine?.statusJSON() ?? "{}"))
         case .logout:
             do {
                 try engine?.logout()
@@ -164,6 +166,29 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, TunnelEngineHost {
         }
         mem.resume()
         memoryPressure = mem
+        startMemoryLog()
+    }
+
+    /// 在 client.Status JSON 里附上扩展进程的内存占用（MB），用于观察 50MB 上限。
+    private static func withMemory(_ json: String) -> Data {
+        guard var obj = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] else {
+            return Data(json.utf8)
+        }
+        let m = MemoryUsage.current()
+        obj["ios_memory_mb"] = m.footprintMB
+        obj["ios_memory_available_mb"] = m.availableMB
+        return (try? JSONSerialization.data(withJSONObject: obj)) ?? Data(json.utf8)
+    }
+
+    private func startMemoryLog() {
+        let t = DispatchSource.makeTimerSource(queue: queue)
+        t.schedule(deadline: .now() + 60, repeating: 60)
+        t.setEventHandler { [weak self] in
+            let m = MemoryUsage.current()
+            self?.log(String(format: "内存：已用 %.1f MB，剩余 %.1f MB", m.footprintMB, m.availableMB))
+        }
+        t.resume()
+        memoryTimer = t
     }
 
     private func writeStatus(_ json: String?) {

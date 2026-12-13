@@ -37,24 +37,25 @@ final class MissingEngine: TunnelEngine {
 #if canImport(Mesh)
 import Mesh
 
-/// Go 核心的适配层。接口按 docs/design.md 7.1 的门面草案编写，Go 侧门面实现后按实际生成的 API 调整。
-final class GoTunnelEngine: NSObject, TunnelEngine, MeshHostProtocol {
+/// Go 核心（Mesh.xcframework，由 scripts/build-core.sh 生成）的适配层。
+final class GoTunnelEngine: TunnelEngine {
     private let engine: MeshEngine
-    private weak var host: TunnelEngineHost?
+    private let bridge: HostBridge
 
     init(statePath: String, hostname: String, version: String, host: TunnelEngineHost) throws {
-        self.host = host
         let cfg = MeshConfig()
         cfg.statePath = statePath
         cfg.hostname = hostname
         cfg.version = version
+        cfg.mtu = 1280
         cfg.lowMemory = true
+        bridge = HostBridge(host: host)
         var err: NSError?
-        let box = HostBox()
-        guard let e = MeshNewEngine(cfg, box, &err) else { throw err ?? TunnelError.engine("创建引擎失败") }
+        guard let e = MeshNewEngine(cfg, bridge, &err) else {
+            throw err ?? TunnelError.engine("创建网络引擎失败")
+        }
         engine = e
-        super.init()
-        box.target = self
+        host.log("Go 核心 \(MeshVersion())")
     }
 
     func start() throws { try engine.start() }
@@ -66,30 +67,26 @@ final class GoTunnelEngine: NSObject, TunnelEngine, MeshHostProtocol {
     func wake() { engine.wake() }
     func trimMemory() { engine.trimMemory() }
 
-    // MeshHostProtocol（gomobile 生成）
-    func openTUN(_ cfgJSON: String?, ret0_: UnsafeMutablePointer<Int32>?) throws {
-        guard let host, let data = cfgJSON?.data(using: .utf8) else { throw TunnelError.tunNotFound }
-        ret0_?.pointee = try host.openTUN(JSONDecoder().decode(TunConfig.self, from: data))
-    }
-    func updateRoutes(_ routesJSON: String?) throws {
-        let routes = (try? JSONDecoder().decode([String].self, from: Data((routesJSON ?? "[]").utf8))) ?? []
-        try host?.updateRoutes(routes)
-    }
-    func protectFD(_ fd: Int32) -> Bool { true }
-    func onStatus(_ statusJSON: String?) { host?.engineStatusChanged(statusJSON ?? "{}") }
-    func log(_ msg: String?) { host?.log(msg ?? "") }
+    /// 实现 gomobile 生成的 MeshHost 协议，转给 PacketTunnelProvider。
+    /// 弱引用宿主，避免 Go 持有的回调对象和扩展互相引用。
+    private final class HostBridge: NSObject, MeshHostProtocol {
+        weak var host: TunnelEngineHost?
+        init(host: TunnelEngineHost) { self.host = host }
 
-    /// 打破 Go 持有宿主、宿主持有 Go 的循环引用。
-    private final class HostBox: NSObject, MeshHostProtocol {
-        weak var target: GoTunnelEngine?
         func openTUN(_ cfgJSON: String?, ret0_: UnsafeMutablePointer<Int32>?) throws {
-            guard let t = target else { throw TunnelError.tunNotFound }
-            try t.openTUN(cfgJSON, ret0_: ret0_)
+            guard let host else { throw TunnelError.tunNotFound }
+            let cfg = try JSONDecoder().decode(TunConfig.self, from: Data((cfgJSON ?? "").utf8))
+            ret0_?.pointee = try host.openTUN(cfg)
         }
-        func updateRoutes(_ routesJSON: String?) throws { try target?.updateRoutes(routesJSON) }
+
+        func updateRoutes(_ routesJSON: String?) throws {
+            let routes = (try? JSONDecoder().decode([String].self, from: Data((routesJSON ?? "[]").utf8))) ?? []
+            try host?.updateRoutes(routes)
+        }
+
         func protectFD(_ fd: Int32) -> Bool { true }
-        func onStatus(_ statusJSON: String?) { target?.onStatus(statusJSON) }
-        func log(_ msg: String?) { target?.log(msg) }
+        func onStatus(_ statusJSON: String?) { host?.engineStatusChanged(statusJSON ?? "{}") }
+        func log(_ msg: String?) { host?.log(msg ?? "") }
     }
 }
 #endif

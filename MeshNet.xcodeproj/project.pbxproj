@@ -347,7 +347,9 @@
 				CODE_SIGN_ENTITLEMENTS = Config/MeshNetTunnel.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = "";
-				FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(PROJECT_DIR)/Frameworks");
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = ("$(inherited)", "$(PROJECT_DIR)/Frameworks/Mesh.xcframework/ios-arm64");
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]" = ("$(inherited)", "$(PROJECT_DIR)/Frameworks/Mesh.xcframework/ios-arm64_x86_64-simulator");
+				OTHER_LDFLAGS = ("$(inherited)", "-lresolv");
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/MeshNetTunnel-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = MeshNetTunnel;
@@ -367,7 +369,9 @@
 				CODE_SIGN_ENTITLEMENTS = Config/MeshNetTunnel.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = "";
-				FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(PROJECT_DIR)/Frameworks");
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = ("$(inherited)", "$(PROJECT_DIR)/Frameworks/Mesh.xcframework/ios-arm64");
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]" = ("$(inherited)", "$(PROJECT_DIR)/Frameworks/Mesh.xcframework/ios-arm64_x86_64-simulator");
+				OTHER_LDFLAGS = ("$(inherited)", "-lresolv");
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/MeshNetTunnel-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = MeshNetTunnel;
