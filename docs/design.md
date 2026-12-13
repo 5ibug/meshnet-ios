@@ -218,6 +218,7 @@ Android 共用：同一个 `mobile` 包，Android 的 `Host.ProtectFD` 调 `VpnS
 | iPhone 14 Pro，免费 Personal Team（`Config/FreeTeam.entitlements`，无 VPN、无 App Group） | 浏览器授权登录成功，拿到虚拟 IP，设备列表（在线/离线）正常；VPN 显示"没有 VPN 权限" |
 | iPhone 18 Pro，付费账号 Ad Hoc 描述文件（`scripts/sign-adhoc.sh`） | 只有一个 App ID 的描述文件也能同时签主程序和扩展，系统接受安装；添加 VPN 配置、启动扩展、扩展经 App Group 读到登录状态都正常 |
 | 同上，接入 Go 核心（`go/` 门面原型） | **连通**：已连接、中继服务器已连接；到局域网内的 Mac 为 P2P 直连（32 ms），到其他设备走中继；从 Mac `ping` 手机虚拟 IP 0% 丢包 |
+| 同上，内存 | 连接中、从 Mac 连续 `ping -i 0.02 -s 1200` 1500 个包（丢包 0.1%，平均 16.7 ms）后，扩展 phys_footprint **9.2 MB**，`os_proc_available_memory` 剩余 40.8 MB（即上限 50 MB）。尚未做长时间大吞吐（iperf）测试 |
 
 ### 9.1 Go 门面原型（`go/`）
 
