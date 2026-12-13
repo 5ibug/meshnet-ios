@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 免费账号（Personal Team）真机调试用：不含 Network Extension 和 App Group 能力
+     （免费账号都不支持），VPN 不可用，只能测登录和设备列表；状态文件退回主程序自己的目录。
+     用法见 README「免费账号真机调试」。 -->
+<plist version="1.0">
+<dict>
+</dict>
+</plist>

@@ -1,0 +1,173 @@
+import Network
+import NetworkExtension
+import os
+
+final class PacketTunnelProvider: NEPacketTunnelProvider, TunnelEngineHost {
+    private let logger = Logger(subsystem: AppGroup.tunnelBundleID, category: "tunnel")
+    private var engine: TunnelEngine?
+    private var pathMonitor: NWPathMonitor?
+    private var memoryPressure: DispatchSourceMemoryPressure?
+    private var startCompletion: ((Error?) -> Void)?
+    private let queue = DispatchQueue(label: "net.5ibug.meshnet.tunnel")
+
+    // MARK: - 生命周期
+
+    override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
+        let groupOK = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppGroup.identifier) != nil
+        log("启动隧道：App Group \(AppGroup.identifier)\(groupOK ? "" : "（不可用）")，状态文件\(FileManager.default.fileExists(atPath: AppGroup.stateURL.path) ? "存在" : "不存在")")
+        guard let state = try? MeshState.load(), state.isLoggedIn else {
+            log("启动失败：尚未登录（读不到登录状态）")
+            completionHandler(TunnelError.notLoggedIn)
+            return
+        }
+        let proto = protocolConfiguration as? NETunnelProviderProtocol
+        let hostname = proto?.providerConfiguration?[TunnelConfigKey.hostname] as? String ?? "iphone"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+
+        let engine: TunnelEngine
+        do {
+            engine = try makeEngine(hostname: hostname, version: version)
+        } catch {
+            log("启动失败：\(error.localizedDescription)")
+            completionHandler(error)
+            return
+        }
+        self.engine = engine
+        queue.sync { startCompletion = completionHandler }
+        queue.asyncAfter(deadline: .now() + 30) { [weak self] in self?.finishStart(TunnelError.timeout) }
+        do {
+            try engine.start() // 成功建好 TUN 后由 openTUN 调 finishStart(nil)
+        } catch {
+            finishStart(error)
+            return
+        }
+        startMonitors()
+    }
+
+    override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
+        log("停止隧道，原因 \(reason.rawValue)")
+        pathMonitor?.cancel()
+        memoryPressure?.cancel()
+        engine?.stop(userInitiated: reason == .userInitiated)
+        writeStatus(engine?.statusJSON())
+        engine = nil
+        completionHandler()
+    }
+
+    override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)?) {
+        guard let cmd = TunnelCommand(data: messageData) else {
+            completionHandler?(nil)
+            return
+        }
+        switch cmd.cmd {
+        case .status:
+            completionHandler?(Data((engine?.statusJSON() ?? "{}").utf8))
+        case .logout:
+            do {
+                try engine?.logout()
+                completionHandler?(Data("{}".utf8))
+            } catch {
+                completionHandler?(Data(#"{"error":"\#(error.localizedDescription)"}"#.utf8))
+            }
+            cancelTunnelWithError(nil)
+        case .loglines:
+            completionHandler?(try? Data(contentsOf: AppGroup.logURL))
+        }
+    }
+
+    override func sleep(completionHandler: @escaping () -> Void) {
+        engine?.sleep()
+        completionHandler()
+    }
+
+    override func wake() {
+        engine?.wake()
+    }
+
+    // MARK: - TunnelEngineHost
+
+    func openTUN(_ config: TunConfig) throws -> Int32 {
+        let settings = try config.networkSettings()
+        try applySettings(settings)
+        currentTunConfig = config
+        guard let fd = findTunnelFileDescriptor() else { throw TunnelError.tunNotFound }
+        log("虚拟网卡已建立：\(config.ip)，网段 \(config.prefix)")
+        finishStart(nil)
+        return fd
+    }
+
+    func updateRoutes(_ routes: [String]) throws {
+        guard let current = currentTunConfig else { return }
+        var cfg = current
+        cfg.routes = routes
+        try applySettings(cfg.networkSettings())
+        currentTunConfig = cfg
+    }
+
+    func engineStatusChanged(_ statusJSON: String) {
+        writeStatus(statusJSON)
+    }
+
+    func log(_ message: String) {
+        logger.info("\(message, privacy: .public)")
+        TunnelLog.append(message)
+    }
+
+    // MARK: - 内部
+
+    /// 最近一次设置的 TUN 配置（子网路由变化时在它基础上更新）。
+    private var currentTunConfig: TunConfig?
+
+    private func makeEngine(hostname: String, version: String) throws -> TunnelEngine {
+        #if canImport(Mesh)
+        return try GoTunnelEngine(statePath: AppGroup.stateURL.path, hostname: hostname, version: version, host: self)
+        #else
+        return MissingEngine()
+        #endif
+    }
+
+    private func applySettings(_ settings: NEPacketTunnelNetworkSettings) throws {
+        let sem = DispatchSemaphore(value: 0)
+        var err: Error?
+        setTunnelNetworkSettings(settings) { e in
+            err = e
+            sem.signal()
+        }
+        if sem.wait(timeout: .now() + 10) == .timedOut { throw TunnelError.timeout }
+        if let err { throw err }
+    }
+
+    private func finishStart(_ error: Error?) {
+        queue.async { [weak self] in
+            guard let self, let done = self.startCompletion else { return }
+            self.startCompletion = nil
+            if let error { self.log("启动失败: \(error.localizedDescription)") }
+            done(error)
+        }
+    }
+
+    private func startMonitors() {
+        let monitor = NWPathMonitor()
+        var first = true
+        monitor.pathUpdateHandler = { [weak self] path in
+            if first { first = false; return } // 首次回调只是当前状态
+            self?.log("网络变化：\(path.status == .satisfied ? "可用" : "不可用")")
+            if path.status == .satisfied { self?.engine?.networkChanged() }
+        }
+        monitor.start(queue: queue)
+        pathMonitor = monitor
+
+        let mem = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: queue)
+        mem.setEventHandler { [weak self] in
+            self?.log("内存压力，释放缓存")
+            self?.engine?.trimMemory()
+        }
+        mem.resume()
+        memoryPressure = mem
+    }
+
+    private func writeStatus(_ json: String?) {
+        guard let json else { return }
+        try? AppGroup.writeAtomically(Data(json.utf8), to: AppGroup.statusURL)
+    }
+}
