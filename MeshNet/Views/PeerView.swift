@@ -7,6 +7,7 @@ extension PeerItem {
         var item = self
         item.path = online ? .unknown : .offline
         item.lan = false
+        item.idle = false
         item.latencyMs = nil
         item.directAddress = nil
         return item
@@ -50,8 +51,10 @@ private struct PathBadge: View {
     @Environment(\.colorScheme) private var colorScheme
     let path: PeerItem.Path
     var lan = false
+    var idle = false
 
     private var style: (title: String, color: Color) {
+        if idle, path == .direct { return ("空闲", .secondary) }
         switch path {
         case .direct: return (lan ? "局域网直连" : "直连", colorScheme == .dark ? .green : Color(red: 0.04, green: 0.43, blue: 0.24))
         case .relay: return ("中继", colorScheme == .dark ? .orange : Color(red: 0.64, green: 0.30, blue: 0.01))
@@ -89,7 +92,7 @@ struct PeerRow: View {
                     identity.fixedSize(horizontal: true, vertical: false)
                     Spacer(minLength: 0)
                     VStack(alignment: .trailing, spacing: 4) {
-                        PathBadge(path: peer.path, lan: peer.lan)
+                        PathBadge(path: peer.path, lan: peer.lan, idle: peer.idle)
                         connectionNote
                     }
                     .fixedSize(horizontal: true, vertical: false)
@@ -97,7 +100,7 @@ struct PeerRow: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     identity
-                    PathBadge(path: peer.path, lan: peer.lan)
+                    PathBadge(path: peer.path, lan: peer.lan, idle: peer.idle)
                     connectionNote
                 }
             }
@@ -123,6 +126,8 @@ struct PeerRow: View {
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 Text(peer.lastOnline(at: context.date)).font(.caption).foregroundStyle(.secondary)
             }
+        } else if peer.idle, peer.path == .direct {
+            Text(peer.lan ? "上次局域网直连" : "上次直连").font(.caption).foregroundStyle(.secondary)
         } else if let latency = peer.latency {
             Text(latency).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
@@ -147,7 +152,7 @@ struct PeerDetailView: View {
 
                 Section("连接信息") {
                     LabeledContent("路径") {
-                        PathBadge(path: peer.path, lan: peer.lan)
+                        PathBadge(path: peer.path, lan: peer.lan, idle: peer.idle)
                     }
                     InfoRow(title: "直连地址", value: peer.directAddress)
                     InfoRow(title: "延迟", value: peer.latency)

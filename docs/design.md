@@ -220,6 +220,7 @@ Android 共用：同一个 `mobile` 包，Android 的 `Host.ProtectFD` 调 `VpnS
 | 同上，接入 Go 核心（`go/` 门面原型） | **连通**：已连接、中继服务器已连接；到局域网内的 Mac 为 P2P 直连（32 ms），到其他设备走中继；从 Mac `ping` 手机虚拟 IP 0% 丢包 |
 | 同上，内存 | 连接中、从 Mac 连续 `ping -i 0.02 -s 1200` 1500 个包（丢包 0.1%，平均 16.7 ms）后，扩展 phys_footprint **9.2 MB**，`os_proc_available_memory` 剩余 40.8 MB（即上限 50 MB）。尚未做长时间大吞吐（iperf）测试 |
 
+| 同上，网络核心更新到 Go 仓库 24500b4（空闲状态） | 停止流量约 75 秒后：Mac `meshnet status` 显示 iPhone"空闲（上次局域网直连 …）"，App 显示 Mac 为灰色"空闲 / 上次局域网直连"；再 ping 两边都恢复为"局域网直连"，0% 丢包 |
 | 同上，网络核心更新到 Go 仓库 61d1554（局域网优先） | Mac 与 iPhone 同一局域网：App 显示 Mac 为"局域网直连 6 ms"；Mac `meshnet status` 显示 iPhone 为"局域网直连（IPv6 地址，12 ms）"；ping 0% 丢包 |
 
 ### 9.1 Go 门面原型（`go/`）

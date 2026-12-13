@@ -112,12 +112,14 @@ struct TunnelStatus: Codable {
         var latencyMs: Double?
         /// 直连地址在局域网内（direct 时显示"局域网直连"）
         var lan: Bool?
+        /// 空闲：长时间没有流量、暂停探测；path 仍为 direct，addr/lan 是空闲前的路径
+        var idle: Bool?
         var lossPct: Double?
         var rxBytes: UInt64?
         var txBytes: UInt64?
 
         enum CodingKeys: String, CodingKey {
-            case name, ip, os, online, path, addr, lan
+            case name, ip, os, online, path, addr, lan, idle
             case dnsName = "dns_name"
             case lastSeen = "last_seen"
             case latencyMs = "latency_ms"

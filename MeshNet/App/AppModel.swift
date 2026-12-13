@@ -23,6 +23,8 @@ struct PeerItem: Identifiable, Hashable {
     var path: Path
     /// 直连地址在局域网内（path 为 direct 时显示"局域网直连"）
     var lan = false
+    /// 空闲：没有流量、暂停探测（path 与 lan 是空闲前的路径）
+    var idle = false
     var latencyMs: Double?
     /// 直连地址（如 192.168.1.8:41700）
     var directAddress: String?
@@ -286,7 +288,7 @@ final class AppModel: ObservableObject {
             peers = (s.peers ?? []).map { p in
                 PeerItem(name: p.name, dnsName: p.dnsName, ip: p.ip, os: p.os ?? "", online: p.online,
                          path: p.path == "direct" ? .direct : p.path == "relay" ? .relay : .offline,
-                         lan: p.lan ?? false, latencyMs: p.latencyMs, directAddress: p.addr, lastSeen: Self.valid(p.lastSeen))
+                         lan: p.lan ?? false, idle: p.idle ?? false, latencyMs: p.latencyMs, directAddress: p.addr, lastSeen: Self.valid(p.lastSeen))
             }.sorted(by: Self.order)
         } else if let nm = netmap {
             let me = nm.selfNode
