@@ -74,3 +74,9 @@ xcrun devicectl device install app --device <设备 UDID> build/dd/Build/Product
 首次安装后要在手机「设置 → 通用 → VPN 与设备管理」里信任开发者。签名 7 天后过期，需要重新安装。
 
 Bundle ID：`net.5ibug.meshnet`、`net.5ibug.meshnet.tunnel`；App Group：`group.net.5ibug.meshnet`。
+
+## 许可证
+
+[GNU General Public License v3.0](LICENSE)。
+
+网络核心来自 [meshnet](https://github.com/5ibug/meshnet)（GPL-3.0）。依赖的第三方库（wireguard-go、golang.org/x 等）使用各自的 MIT / BSD 许可证。
