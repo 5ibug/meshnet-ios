@@ -78,6 +78,8 @@ codesign -f -s "<证书名称或 SHA-1>" --entitlements app.entitlements --gener
 
 已验证：只包含一个 App ID 的 Ad Hoc 描述文件，可以同时用于主程序和扩展（扩展 Bundle ID 设为 `<该 App ID>.tunnel`），系统接受安装，VPN 正常连接。
 
+已验证（0.6.5，iPhone 18 Pro）：拿发布的未签名 IPA，只改两个 Bundle ID、不改 `MeshAppGroup`，用一份包含 5 个 App Group 的 Ad Hoc 描述文件签名后安装：主程序和扩展都自动用了描述文件里的 App Group，登录状态保留，VPN 连接正常，同一局域网内的 Mac 显示"局域网直连"。
+
 ## 安装后
 
 1. 打开 MeshNet，用浏览器登录并批准本设备。
