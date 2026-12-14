@@ -47,6 +47,19 @@ scripts/sign-adhoc.sh /tmp/MeshNet.app <profile.mobileprovision> <certificate.p1
 xcrun devicectl device install app --device <设备 UDID> /tmp/MeshNet.app
 ```
 
+## 发布未签名 IPA
+
+供用户自行签名安装（签名说明见 [docs/signing.md](docs/signing.md)）。版本号（`MARKETING_VERSION`）与 MeshNet 主版本一致。
+
+```sh
+scripts/build-core.sh
+xcodebuild archive -project MeshNet.xcodeproj -scheme MeshNet -configuration Release -destination 'generic/platform=iOS' \
+  -archivePath build/release/MeshNet.xcarchive -derivedDataPath build/archive \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+mkdir -p build/release/ipa/Payload && cp -R build/release/MeshNet.xcarchive/Products/Applications/MeshNet.app build/release/ipa/Payload/
+(cd build/release/ipa && zip -qry -X ../MeshNet-ios.ipa Payload) && rm -rf build/release/ipa
+```
+
 ## 免费账号真机调试
 
 免费账号（Personal Team）不支持 Network Extension 和 App Group，按正常设置签名会失败。可以去掉这两项能力装到真机上测试登录和设备列表（VPN 不可用）：
