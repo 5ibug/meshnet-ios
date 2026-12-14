@@ -29,7 +29,7 @@ private extension PeerItem {
     }
 
     var latency: String? {
-        guard let ms = latencyMs, ms.isFinite, ms >= 0 else { return nil }
+        guard !idle, let ms = latencyMs, ms.isFinite, ms >= 0 else { return nil }
         return ms < 1 ? "小于 1 ms" : String(format: "%.0f ms", ms.rounded())
     }
 
@@ -54,7 +54,8 @@ private struct PathBadge: View {
     var idle = false
 
     private var style: (title: String, color: Color) {
-        if idle, path == .direct { return ("空闲", .secondary) }
+        // 空闲：直连过（"上次…"由行内小字说明）或一直没有流量，都不算中继
+        if idle, path != .offline { return ("空闲", .secondary) }
         switch path {
         case .direct: return (lan ? "局域网直连" : "直连", colorScheme == .dark ? .green : Color(red: 0.04, green: 0.43, blue: 0.24))
         case .relay: return ("中继", colorScheme == .dark ? .orange : Color(red: 0.64, green: 0.30, blue: 0.01))
