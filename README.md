@@ -12,15 +12,15 @@
 | `MeshNetTunnel/` | Packet Tunnel 扩展：运行 Go 网络核心 |
 | `Shared/` | 两者共用：App Group 路径、`state.json`、控制服务器 API、IPC |
 | `Config/` | Info.plist、entitlements |
-| `go/` | Go 核心门面原型（gomobile 绑定，只读引用 `../meshnet`），见 design.md 9.1 |
-| `scripts/build-core.sh` | 用 gomobile 构建 `Frameworks/Mesh.xcframework` |
+| `MESHNET_COMMIT` | 构建网络核心用的 Go 仓库提交（发版时改为对应 tag 的提交） |
+| `scripts/build-core.sh` | 用 gomobile 把 Go 仓库的 `mobile/` 构建为 `Frameworks/Mesh.xcframework` |
 | `scripts/sign-adhoc.sh` | 用描述文件 + p12 重签名，Ad Hoc 真机测试 |
 
 ## 构建
 
 需要 Xcode 16 及以上（工程使用文件夹同步组，新增文件不用改工程）。
 
-先构建 Go 核心（需要 gomobile，Go 仓库放在 `../meshnet`）。没有 `Frameworks/Mesh.xcframework` 时也能编译，只是 VPN 扩展启动会报"网络核心尚未集成"。
+先构建 Go 核心。网络核心是 Go 仓库里 iOS 和 Android 共用的 `mobile/` 包：把 [meshnet](https://github.com/5ibug/meshnet) 放在 `../meshnet`，检出 `MESHNET_COMMIT` 里的提交；gomobile 和 gobind 的版本要与 Go 仓库 `go.mod` 里的 `golang.org/x/mobile` 一致（不一致时脚本会给出安装命令）。没有 `Frameworks/Mesh.xcframework` 时也能编译，只是 VPN 扩展启动会报"网络核心尚未集成"。
 
 ```sh
 scripts/build-core.sh

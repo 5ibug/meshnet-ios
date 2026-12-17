@@ -149,11 +149,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, TunnelEngineHost {
     }
 
     private func startMonitors() {
-        let monitor = NWPathMonitor()
-        var first = true
+        // 核心收到 networkChanged 会立即重建连接（重置 P2P 路径、重连中继），所以只在底层网络真的变了时调用。
+        // 系统几秒就会重复报告一次同样的网络，扩展自己的 utun、AWDL 等 .other 网卡变化也会触发回调，都要滤掉。
+        let monitor = NWPathMonitor(prohibitedInterfaceTypes: [.other])
+        var last: String?
         monitor.pathUpdateHandler = { [weak self] path in
-            if first { first = false; return } // 首次回调只是当前状态
-            self?.log("网络变化：\(path.status == .satisfied ? "可用" : "不可用")")
+            let sig = Self.pathSignature(path)
+            defer { last = sig }
+            guard let prev = last, sig != prev else { return } // 首次回调只是当前状态
+            self?.log("网络变化：\(sig)")
             if path.status == .satisfied { self?.engine?.networkChanged() }
         }
         monitor.start(queue: queue)
@@ -167,6 +171,21 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, TunnelEngineHost {
         mem.resume()
         memoryPressure = mem
         startMemoryLog()
+    }
+
+    /// 底层网络的标识：可用的物理网卡（名称和类型）与网关。只有它变了才算网络变化。
+    private static func pathSignature(_ path: Network.NWPath) -> String {
+        guard path.status == .satisfied else { return "不可用" }
+        let ifs = path.availableInterfaces.filter { $0.type != .other }.map { iface -> String in
+            switch iface.type {
+            case .wifi: return "\(iface.name)(Wi-Fi)"
+            case .cellular: return "\(iface.name)(蜂窝)"
+            case .wiredEthernet: return "\(iface.name)(有线)"
+            default: return iface.name
+            }
+        }
+        let gateways = path.gateways.map { "\($0)" }.sorted()
+        return ifs.joined(separator: ", ") + (gateways.isEmpty ? "" : "，网关 " + gateways.joined(separator: ", "))
     }
 
     /// 在 client.Status JSON 里附上扩展进程的内存占用（MB），用于观察 50MB 上限。

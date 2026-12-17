@@ -87,12 +87,17 @@ struct TunnelLogView: View {
     @State private var text = ""
 
     var body: some View {
-        ScrollView {
-            Text(text.isEmpty ? "暂无日志" : text)
-                .font(.caption.monospaced())
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
+        ScrollViewReader { proxy in
+            ScrollView {
+                Text(text.isEmpty ? "暂无日志" : text)
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                Color.clear.frame(height: 1).id("end")
+            }
+            // 打开和刷新后跳到最新的日志
+            .onChange(of: text) { _ in proxy.scrollTo("end", anchor: .bottom) }
         }
         .navigationTitle("扩展日志")
         .navigationBarTitleDisplayMode(.inline)

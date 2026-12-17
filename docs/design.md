@@ -88,7 +88,7 @@ Swift 侧用 `Codable` 读写，未知字段原样保留（Go 侧以后加字段
 ## 3. 复用 Go 核心：gomobile bind
 
 - Go 的 `internal/` 只能被同一路径前缀下的包 import，所以 Go 仓库需要新增一个对外的门面包，例如 `github.com/5ibug/meshnet/mobile`，由它调用 `internal/client` 等。gomobile 只绑定这一个包。
-- 产物：`gomobile bind -target=ios,iossimulator -iosversion 16 -o Mesh.xcframework`，放到本仓库 `Frameworks/Mesh.xcframework`（不提交，用 `scripts/build-core.sh` 构建；目前门面原型在本仓库 `go/`，见 9.1）。
+- 产物：`gomobile bind -target=ios,iossimulator -iosversion 16 -o Mesh.xcframework`，放到本仓库 `Frameworks/Mesh.xcframework`（不提交，用 `scripts/build-core.sh` 从 Go 仓库的 `mobile/` 构建，Go 仓库提交固定在本仓库 `MESHNET_COMMIT`，见 9.1）。
 - 只链接进扩展 target。扩展代码用 `#if canImport(Mesh)` 隔离：没有 framework 时扩展也能编译，启动时报"核心未集成"。
 - 备选：如果 gomobile 产物有问题，可改用 `go build -buildmode=c-archive` + 手写 C 头文件（WireGuard 官方应用的做法），门面 API 不变。
 - Android 可以直接复用同一个门面包（`gomobile bind -target=android`），平台差异放在 `Host` 回调里（见 7.1）。
@@ -223,24 +223,29 @@ Android 共用：同一个 `mobile` 包，Android 的 `Host.ProtectFD` 调 `VpnS
 | 同上，网络核心更新到 Go 仓库 420e6dd（没有流量即空闲） | 刚连上时各在线设备都显示"空闲"（不再是"中继"）；ping 后 Mac 变为"局域网直连"；停止流量约一分钟后回到"空闲" |
 | 同上，网络核心更新到 Go 仓库 24500b4（空闲状态） | 停止流量约 75 秒后：Mac `meshnet status` 显示 iPhone"空闲（上次局域网直连 …）"，App 显示 Mac 为灰色"空闲 / 上次局域网直连"；再 ping 两边都恢复为"局域网直连"，0% 丢包 |
 | 同上，网络核心更新到 Go 仓库 4f059b7（端点变化时保留上次直连） | ping 后 Mac 显示 iPhone"局域网直连 172.16.130.82:41700"，0% 丢包；停止流量约 20 秒后 Mac 显示"空闲（上次局域网直连 172.16.130.82:41700）"，App 显示 Mac 为"空闲 / 上次局域网直连"，后续采样仍保留（用户确认无问题，未做满数分钟观察） |
+| 同上，网络核心改用 Go 仓库共用的 `mobile/`（64d5272，2026-12-17） | 连接正常，Mac 显示 iPhone 为"局域网直连"。未过滤时扩展每隔几秒报告一次"网络变化"，新核心每次都重建连接，60 秒 ping 丢 4 个；加上按物理网卡和网关过滤后，连接后日志里没有多余的重建，60 秒 ping 丢 1 个（P2P 路径在 IPv6/IPv4 间切换时）。关闭 Wi-Fi 改走蜂窝：经中继，30 个 ping 0% 丢包；重新打开 Wi-Fi：恢复"局域网直连"，20 个 ping 0% 丢包。子网路由变化未测 |
 | 同上，网络核心更新到 Go 仓库 61d1554（局域网优先） | Mac 与 iPhone 同一局域网：App 显示 Mac 为"局域网直连 6 ms"；Mac `meshnet status` 显示 iPhone 为"局域网直连（IPv6 地址，12 ms）"；ping 0% 丢包 |
 
-### 9.1 Go 门面原型（`go/`）
+### 9.1 Go 门面（Go 仓库 `mobile/`）
 
-为了不改 Go 仓库又能先在真机上验证，门面包暂时放在本仓库 `go/`：模块路径取 `github.com/5ibug/meshnet/mobile`，
-用 `replace` 只读引用 `../meshnet`。Go 的 `internal` 可见性按导入路径前缀判断，所以它能直接调用 `internal/client`。
+门面包最初是本仓库 `go/` 里的原型（模块路径取 `github.com/5ibug/meshnet/mobile`，用 `replace` 只读引用 `../meshnet`），
+在真机上验证后与 Android 的版本合并，搬进 Go 仓库的 `mobile/`（meshnet@64d5272），本仓库的 `go/` 已删除。
+平台差异用 build tag 区分，iOS 的宿主接口在 `mobile/host_ios.go`；导出给 Swift 的接口与原型一致。
 `scripts/build-core.sh` 用 gomobile 把它打成 `Frameworks/Mesh.xcframework`，扩展通过 `#if canImport(Mesh)` 自动启用。
 
-原型里已经处理的 iOS 特有问题：
-- `tunHolder`（`go/tunhold.go`）：`client.Backend` 每次断线重连都会重建并关闭网卡，而 iOS 的 utun 只能由系统建一次。
+- Go 仓库提交固定在本仓库 `MESHNET_COMMIT`，每次发版改成对应 tag 的提交；`../meshnet` 检出的不是这个提交时脚本给出提示。
+- gomobile / gobind 用 Go 仓库 `go.mod` 里 `golang.org/x/mobile` 的版本，不一致时脚本停止并给出安装命令。
+
+门面处理的 iOS 特有问题：
+- `tunHolder`（`mobile/tunhold.go`）：`client.Backend` 每次断线重连都会重建并关闭网卡，而 iOS 的 utun 只能由系统建一次。
   持有者只读取一个真实 utun，每次连接给一个"视图"；视图的 `Close` 只结束旧 wireguard 设备的读取，不关闭 utun。
-- 内存（`go/memory_ios.go`）：`GOMAXPROCS(2)`、`SetMemoryLimit(28MB)`、wireguard-go 队列 1024 → 256。
+- 内存（`mobile/memory_ios.go`）：`GOMAXPROCS(2)`、`SetMemoryLimit(28MB)`、wireguard-go 队列 1024 → 256。
 - `ListenAddr=":41700"`：指定端口时核心不做端口映射（iOS 拿不到默认网关）。
 - `OnNetMap` 收集对端子网路由，变化时调 `Host.UpdateRoutes` 刷新 `includedRoutes`。
-- 尚未做（需要 Go 仓库改动，见第 7 章）：`NetworkChanged` 立即重建连接（现在靠核心 5 秒一次的网卡轮询）、
-  `ErrUnauthorized` 清令牌、构建标签排除 iOS 的桌面代码、magicsock/relay 队列可配。
-
-门面搬进 Go 仓库的 `mobile/` 后，删除本仓库 `go/`，`scripts/build-core.sh` 的 `PKG_DIR` 指向 Go 仓库即可。
+- `Engine.NetworkChanged`（扩展的 `NWPathMonitor` 在网络变化时调用）立即重建连接。原型只记日志，靠核心 5 秒一次的网卡轮询。
+  iOS 每隔几秒就会重复报告同样的网络（扩展自己的 utun、AWDL 变化也会触发），所以扩展只在物理网卡（名称、类型）或网关变化时调用，
+  否则核心会反复重置 P2P 路径、重连中继，表现为周期性丢包。
+- `Stop` 后清掉上次的网卡配置，下次 `Start` 重新调用 `OpenTUN`。
 
 ## 10. 阶段计划
 
