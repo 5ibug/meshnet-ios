@@ -7,6 +7,8 @@ enum ControlError: LocalizedError, Equatable {
     case authExpired
     case server(Int, String)
     case badURL
+    /// 服务器没有这个接口（旧版本）
+    case unsupported
 
     var errorDescription: String? {
         switch self {
@@ -16,6 +18,7 @@ enum ControlError: LocalizedError, Equatable {
         case .authExpired: return "授权码已过期，请重新登录"
         case .server(_, let m): return "服务器返回错误：\(m)"
         case .badURL: return "服务器地址无效"
+        case .unsupported: return "服务器版本较旧，不支持消息中心"
         }
     }
 }
@@ -41,7 +44,7 @@ struct ControlAPI {
     }
 
     func authStart(hostname: String, nodeKey: String) async throws -> AuthStartResponse {
-        try await request("POST", "/api/auth/start", body: AuthStartRequest(hostname: hostname, os: "ios", nodeKey: nodeKey))
+        try await request("POST", "/api/auth/start", body: AuthStartRequest(hostname: hostname, os: "ios", nodeKey: nodeKey, machineID: MachineID.hashed()))
     }
 
     /// 查询浏览器授权结果：尚未批准时抛出 .authPending。
@@ -72,6 +75,28 @@ struct ControlAPI {
         do {
             let _: Empty? = try await request("DELETE", "/api/device", token: token)
         } catch ControlError.server(204, _) {}
+    }
+
+    /// 消息中心的公告列表（新的在前）。旧服务器没有这个接口时抛出 .unsupported。
+    func fetchMessages(token: String) async throws -> MessagesResponse {
+        do {
+            return try await request("GET", "/api/messages", token: token)
+        } catch ControlError.server(404, _) {
+            throw ControlError.unsupported
+        }
+    }
+
+    /// 把公告标记为已读。ids 不能为空：空数组在服务器上表示全部已读（包括还没弹出的强制公告）。
+    func markMessagesRead(token: String, ids: [Int64]) async throws {
+        guard !ids.isEmpty else { return }
+        do {
+            let _: Empty? = try await request("POST", "/api/messages/read", token: token, body: MessagesReadRequest(ids: ids))
+        } catch ControlError.server(204, _) {}
+    }
+
+    /// 同账号设备之间的连接情况（各设备最近一次上报）。
+    func fetchLinks(token: String) async throws -> LinksResponse {
+        try await request("GET", "/api/links", token: token)
     }
 
     private struct Empty: Decodable {}

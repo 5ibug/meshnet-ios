@@ -32,7 +32,12 @@ struct HomeView: View {
                             NavigationLink(value: peer.id) {
                                 PeerRow(peer: peer.forDisplay(connected: model.vpn == .connected))
                             }
+                            .swipeActions {
+                                pingAction(for: peer)
+                                    .tint(.accentColor)
+                            }
                             .contextMenu {
+                                pingAction(for: peer)
                                 if !peer.ip.isEmpty {
                                     Button {
                                         copyText(peer.ip)
@@ -73,7 +78,30 @@ struct HomeView: View {
             .navigationTitle("MeshNet")
             .refreshable { await model.refresh() }
             .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    if model.messagesSupported {
+                        NavigationLink {
+                            MessagesView()
+                        } label: {
+                            Image(systemName: "bell")
+                                .font(.title3)
+                                .frame(width: 36, height: 36)
+                                .overlay(alignment: .topTrailing) {
+                                    if model.unreadCount > 0 {
+                                        Text(String(model.unreadCount))
+                                            .font(.system(size: 11, weight: .bold))
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 4)
+                                            .frame(minWidth: 17, minHeight: 17)
+                                            .background(.red, in: Capsule())
+                                            .fixedSize()
+                                            .offset(x: 3)
+                                    }
+                                }
+                        }
+                        .accessibilityLabel("消息中心")
+                        .accessibilityValue("\(model.unreadCount) 条未读")
+                    }
                     NavigationLink {
                         AccountView()
                     } label: {
@@ -86,6 +114,18 @@ struct HomeView: View {
             .navigationDestination(for: String.self) { id in
                 PeerDetailView(id: id)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func pingAction(for peer: PeerItem) -> some View {
+        if model.vpn == .connected, peer.online, !peer.ip.isEmpty {
+            Button {
+                Task { await model.ping(peer) }
+            } label: {
+                Label("测延迟", systemImage: "waveform.path.ecg")
+            }
+            .disabled(model.pinging.contains(peer.ip))
         }
     }
 }

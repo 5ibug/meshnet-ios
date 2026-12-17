@@ -2,13 +2,24 @@
 
 [MeshNet](https://github.com/5ibug/meshnet) 的 iOS 客户端：SwiftUI 主程序 + Packet Tunnel 扩展。
 
-设计与可行性见 [docs/design.md](docs/design.md)。
+当前版本 0.7.0（与 MeshNet 主版本一致）。设计与可行性见 [docs/design.md](docs/design.md)。
+
+## 功能
+
+- 浏览器授权登录，设备列表显示在线状态和连接方式（局域网直连 / 直连 / 中继 / 空闲）。
+- 一键连接 VPN：虚拟 IP、MagicDNS（`*.mesh`）、其他设备转发的子网路由。账号的虚拟网段在网页面板修改后，扩展自动换用新地址。
+- 消息中心：首页右上角铃铛（带未读数）和账号页都能进入；强制公告弹窗显示，点"知道了"后不再弹出（按设备记录）。
+- 延迟检测：设备列表左滑或长按"测延迟"，结果显示在设备行上；账号页"延迟检测"可以逐台检测本机到其他设备，并查看其他设备之间的连接（各设备上报）。
+- 问题反馈：账号页"问题反馈"打开 [GitHub Issues](https://github.com/5ibug/meshnet/issues)。
+- 扩展日志：账号页"扩展日志"，排查连接问题。
+
+设备标识：主程序把 `identifierForVendor` 写入 App Group，扩展交给网络核心，核心只把加盐哈希发给服务器（用于公告已读和设备统计）。
 
 ## 目录
 
 | 目录 | 内容 |
 |---|---|
-| `MeshNet/` | 主程序：登录（浏览器授权）、设备列表、连接/断开 |
+| `MeshNet/` | 主程序：登录（浏览器授权）、设备列表、连接/断开、消息中心、延迟检测 |
 | `MeshNetTunnel/` | Packet Tunnel 扩展：运行 Go 网络核心 |
 | `Shared/` | 两者共用：App Group 路径、`state.json`、控制服务器 API、IPC |
 | `Config/` | Info.plist、entitlements |

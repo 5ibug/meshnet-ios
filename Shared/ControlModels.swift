@@ -45,7 +45,9 @@ struct AuthStartRequest: Encodable {
     var hostname: String
     var os: String
     var nodeKey: String
-    enum CodingKeys: String, CodingKey { case hostname, os; case nodeKey = "node_key" }
+    /// 加盐哈希后的设备标识（见 MachineID），为 nil 时不发送
+    var machineID: String?
+    enum CodingKeys: String, CodingKey { case hostname, os; case nodeKey = "node_key"; case machineID = "machine_id" }
 }
 
 struct AuthStartResponse: Decodable {
@@ -88,9 +90,15 @@ struct TunnelStatus: Codable {
     /// 扩展进程内存占用与剩余量（MB），由 iOS 扩展附加
     var memoryMB: Double?
     var memoryAvailableMB: Double?
+    /// 消息中心未读数（核心连接期间每 15 分钟刷新的缓存）
+    var unread: Int?
+    /// 还没确认的强制公告
+    var popups: [MeshMessage]?
+    var feedbackURL: String?
 
     enum CodingKeys: String, CodingKey {
-        case state, error, version, server, user, prefix, nat, peers
+        case state, error, version, server, user, prefix, nat, peers, unread, popups
+        case feedbackURL = "feedback_url"
         case memoryMB = "ios_memory_mb"
         case memoryAvailableMB = "ios_memory_available_mb"
         case selfNode = "self"
@@ -128,6 +136,88 @@ struct TunnelStatus: Codable {
             case txBytes = "tx_bytes"
         }
     }
+}
+
+/// 消息中心的一条公告，对应 Go protocol.Message。正文是纯文本（可以换行）。
+struct MeshMessage: Codable, Hashable, Identifiable {
+    var id: Int64
+    /// popup（强制公告，弹窗确认）或 notice（普通消息）
+    var kind: String
+    var title: String
+    var body: String
+    var time: Date?
+    var read: Bool
+
+    var isPopup: Bool { kind == "popup" }
+}
+
+struct MessagesResponse: Codable {
+    var messages: [MeshMessage]?
+    var unread: Int
+}
+
+struct MessagesReadRequest: Encodable {
+    var ids: [Int64]
+}
+
+/// 其他设备上报的到另一台设备的连接，对应 Go protocol.LinkStatus。
+struct LinkStatus: Codable, Hashable {
+    var from: String
+    var to: String
+    var direct: Bool
+    var lan: Bool?
+    /// 最近没有流量，延迟是上一次测得的
+    var idle: Bool?
+    var latencyMs: Double?
+    var lossPct: Double?
+    /// 走中继时经过的中继名称
+    var relay: String?
+    var updated: Date?
+
+    enum CodingKeys: String, CodingKey {
+        case from, to, direct, lan, idle, relay, updated
+        case latencyMs = "latency_ms"
+        case lossPct = "loss_pct"
+    }
+}
+
+struct LinksResponse: Codable {
+    var devices: [MeshNode]?
+    var links: [LinkStatus]?
+}
+
+/// 本机到对端的实时延迟检测结果，对应 Go client.PingResult。
+struct PingResult: Codable, Hashable {
+    var peer: String
+    var ip: String?
+    var sent: Int
+    var recv: Int
+    /// 每个探测包的往返毫秒数，-1 表示超时
+    var rtts: [Double]?
+    var minMs: Double?
+    var avgMs: Double?
+    var maxMs: Double?
+    var lossPct: Double
+    /// direct / relay / offline
+    var path: String
+    var addr: String?
+    var lan: Bool?
+    var relay: String?
+    /// 无法检测的原因（对端离线等）
+    var error: String?
+
+    enum CodingKeys: String, CodingKey {
+        case peer, ip, sent, recv, rtts, path, addr, lan, relay, error
+        case minMs = "min_ms"
+        case avgMs = "avg_ms"
+        case maxMs = "max_ms"
+        case lossPct = "loss_pct"
+    }
+}
+
+/// 问题反馈地址，与 Go protocol.FeedbackURL 相同（主程序不链接 Go 核心）。
+enum MeshLinks {
+    static let feedback = URL(string: "https://github.com/5ibug/meshnet/issues")!
 }
 
 enum MeshJSON {

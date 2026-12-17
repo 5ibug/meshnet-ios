@@ -8,6 +8,8 @@ protocol TunnelEngine: AnyObject {
     /// client.Status 的 JSON。
     func statusJSON() -> String
     func logout() throws
+    /// 实时检测到对端的延迟，返回 PingResult 的 JSON。耗时数秒，不能在扩展的主队列上调用。
+    func ping(_ peer: String, count: Int) throws -> String
     func networkChanged()
     func sleep()
     func wake()
@@ -28,6 +30,7 @@ final class MissingEngine: TunnelEngine {
     func stop(userInitiated: Bool) {}
     func statusJSON() -> String { #"{"state":"stopped","error":"MeshNet 网络核心尚未集成到此版本"}"# }
     func logout() throws { throw TunnelError.coreMissing }
+    func ping(_ peer: String, count: Int) throws -> String { throw TunnelError.coreMissing }
     func networkChanged() {}
     func sleep() {}
     func wake() {}
@@ -49,6 +52,7 @@ final class GoTunnelEngine: TunnelEngine {
         cfg.version = version
         cfg.mtu = 1280
         cfg.lowMemory = true
+        cfg.machineID = MachineID.raw() ?? "" // 主程序写入的 identifierForVendor；为空时核心用随机值
         bridge = HostBridge(host: host)
         var err: NSError?
         guard let e = MeshNewEngine(cfg, bridge, &err) else {
@@ -62,6 +66,12 @@ final class GoTunnelEngine: TunnelEngine {
     func stop(userInitiated: Bool) { engine.stop(userInitiated) }
     func statusJSON() -> String { engine.status() }
     func logout() throws { try engine.logout() }
+    func ping(_ peer: String, count: Int) throws -> String {
+        var err: NSError?
+        let r = engine.ping(peer, count: count, error: &err)
+        if let err { throw err }
+        return r
+    }
     func networkChanged() { engine.networkChanged() }
     func sleep() { engine.sleep() }
     func wake() { engine.wake() }

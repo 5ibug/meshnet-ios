@@ -20,6 +20,10 @@ struct RootView: View {
                 AuthWaitingView(prompt: prompt)
             case .loggedIn:
                 HomeView()
+                    .sheet(item: Binding(get: { model.popup }, set: { _ in })) { message in
+                        AnnouncementView(message: message)
+                            .interactiveDismissDisabled()
+                    }
             }
         }
         .sheet(isPresented: $model.showAuthBrowser) {

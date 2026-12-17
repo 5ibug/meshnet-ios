@@ -69,11 +69,25 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, TunnelEngineHost {
                 try engine?.logout()
                 completionHandler?(Data("{}".utf8))
             } catch {
-                completionHandler?(Data(#"{"error":"\#(error.localizedDescription)"}"#.utf8))
+                completionHandler?(Self.errorJSON(error.localizedDescription))
             }
             cancelTunnelWithError(nil)
         case .loglines:
             completionHandler?(try? Data(contentsOf: AppGroup.logURL))
+        case .ping:
+            // 一次检测要几秒；放到后台队列，不阻塞状态查询
+            guard let engine, let peer = cmd.peer, !peer.isEmpty else {
+                completionHandler?(Self.errorJSON(engine == nil ? "还没有连接" : "缺少检测对象"))
+                return
+            }
+            let count = cmd.count ?? 0
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    completionHandler?(Data(try engine.ping(peer, count: count).utf8))
+                } catch {
+                    completionHandler?(Self.errorJSON(error.localizedDescription))
+                }
+            }
         }
     }
 
@@ -186,6 +200,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, TunnelEngineHost {
         }
         let gateways = path.gateways.map { "\($0)" }.sorted()
         return ifs.joined(separator: ", ") + (gateways.isEmpty ? "" : "，网关 " + gateways.joined(separator: ", "))
+    }
+
+    private static func errorJSON(_ message: String) -> Data {
+        (try? JSONSerialization.data(withJSONObject: ["error": message])) ?? Data("{}".utf8)
     }
 
     /// 在 client.Status JSON 里附上扩展进程的内存占用（MB），用于观察 50MB 上限。

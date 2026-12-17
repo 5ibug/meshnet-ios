@@ -14,6 +14,26 @@ struct AccountView: View {
             }
 
             Section {
+                NavigationLink {
+                    MessagesView()
+                } label: {
+                    LabeledContent("消息中心") {
+                        Text("\(model.unreadCount) 条未读")
+                            .foregroundStyle(model.unreadCount > 0 ? Color.accentColor : .secondary)
+                    }
+                }
+                NavigationLink("延迟检测") { LatencyView() }
+                Link(destination: model.feedbackURL) {
+                    HStack {
+                        Text("问题反馈")
+                        Spacer()
+                        Image(systemName: "arrow.up.right.square")
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+
+            Section {
                 NavigationLink("扩展日志") { TunnelLogView() }
                 if let m = model.tunnelMemory {
                     InfoRow(title: "扩展内存", value: String(format: "%.1f MB（剩余 %.1f MB）", m.used, m.available))

@@ -36,10 +36,16 @@ private extension PeerItem {
     func lastOnline(at now: Date) -> String {
         guard let lastSeen else { return "暂无在线记录" }
         guard now.timeIntervalSince(lastSeen) >= 60 else { return "刚刚在线" }
-        return Self.relativeTime.localizedString(for: lastSeen, relativeTo: now) + "在线"
+        return lastSeen.relativeTime(at: now) + "在线"
+    }
+}
+
+extension Date {
+    func relativeTime(at now: Date) -> String {
+        Self.relativeFormatter.localizedString(for: self, relativeTo: now)
     }
 
-    private static let relativeTime: RelativeDateTimeFormatter = {
+    private static let relativeFormatter: RelativeDateTimeFormatter = {
         let formatter = RelativeDateTimeFormatter()
         formatter.locale = Locale(identifier: "zh_Hans_CN")
         formatter.dateTimeStyle = .numeric
@@ -47,20 +53,34 @@ private extension PeerItem {
     }()
 }
 
-private struct PathBadge: View {
+extension PeerItem.Path {
+    func title(lan: Bool, relay: String? = nil) -> String {
+        switch self {
+        case .direct: return lan ? "局域网直连" : "直连"
+        case .relay:
+            if let relay, !relay.isEmpty { return "中继（\(relay)）" }
+            return "中继"
+        case .offline: return "离线"
+        case .unknown: return "在线"
+        }
+    }
+}
+
+struct PathBadge: View {
     @Environment(\.colorScheme) private var colorScheme
     let path: PeerItem.Path
     var lan = false
     var idle = false
+    var relay: String?
 
     private var style: (title: String, color: Color) {
         // 空闲：直连过（"上次…"由行内小字说明）或一直没有流量，都不算中继
         if idle, path != .offline { return ("空闲", .secondary) }
+        let title = path.title(lan: lan, relay: relay)
         switch path {
-        case .direct: return (lan ? "局域网直连" : "直连", colorScheme == .dark ? .green : Color(red: 0.04, green: 0.43, blue: 0.24))
-        case .relay: return ("中继", colorScheme == .dark ? .orange : Color(red: 0.64, green: 0.30, blue: 0.01))
-        case .offline: return ("离线", .secondary)
-        case .unknown: return ("在线", .secondary)
+        case .direct: return (title, colorScheme == .dark ? .green : Color(red: 0.04, green: 0.43, blue: 0.24))
+        case .relay: return (title, colorScheme == .dark ? .orange : Color(red: 0.64, green: 0.30, blue: 0.01))
+        case .offline, .unknown: return (title, .secondary)
         }
     }
 
@@ -75,9 +95,22 @@ private struct PathBadge: View {
 }
 
 struct PeerRow: View {
+    @EnvironmentObject private var model: AppModel
     let peer: PeerItem
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            device
+            if let result = model.pingResults[peer.ip] {
+                PingSummary(result: result)
+            }
+        }
+        .padding(.vertical, 5)
+        .opacity(peer.online ? 1 : 0.72)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var device: some View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: peer.systemInfo.icon)
                 .font(.title3)
@@ -107,14 +140,16 @@ struct PeerRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, 5)
-        .opacity(peer.online ? 1 : 0.72)
-        .accessibilityElement(children: .combine)
     }
 
     private var identity: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(peer.name).font(.body.weight(.medium))
+            HStack {
+                Text(peer.name).font(.body.weight(.medium))
+                if model.pinging.contains(peer.ip) {
+                    ProgressView().controlSize(.small).accessibilityLabel("正在检测")
+                }
+            }
             Text(peer.ip.isEmpty ? "暂无 IP" : peer.ip)
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(.secondary)
@@ -163,6 +198,18 @@ struct PeerDetailView: View {
                         }
                     }
                 }
+
+                Section("延迟检测") {
+                    PingButton(peer: peer, title: "测延迟")
+                    if model.vpn != .connected {
+                        Text("连接 VPN 后才能检测").foregroundStyle(.secondary)
+                    } else if !peer.online {
+                        Text("设备已离线").foregroundStyle(.secondary)
+                    }
+                    if let result = model.pingResults[peer.ip] {
+                        PingDetails(result: result)
+                    }
+                }
             } else {
                 Text("设备已不在列表中。").foregroundStyle(.secondary)
             }
@@ -170,5 +217,43 @@ struct PeerDetailView: View {
         .listStyle(.insetGrouped)
         .navigationTitle("设备详情")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct PingDetails: View {
+    let result: PingResult
+
+    var body: some View {
+        if let error = result.error, !error.isEmpty {
+            Text(error).foregroundStyle(.red)
+        } else {
+            InfoRow(title: "最小延迟", value: result.minMs.map(LatencyFormat.ms))
+            InfoRow(title: "平均延迟", value: result.avgMs.map(LatencyFormat.ms))
+            InfoRow(title: "最大延迟", value: result.maxMs.map(LatencyFormat.ms))
+            InfoRow(title: "丢包", value: LatencyFormat.loss(result.lossPct))
+            LabeledContent("连接方式") {
+                PathBadge(path: result.displayPath, lan: result.lan == true)
+            }
+            if let addr = result.addr, !addr.isEmpty {
+                InfoRow(title: "直连地址", value: addr)
+            }
+            if let relay = result.relay, !relay.isEmpty {
+                InfoRow(title: "中继名称", value: relay)
+            }
+            if let rtts = result.rtts, !rtts.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("各包往返时间")
+                    ForEach(rtts.indices, id: \.self) { index in
+                        let ms = rtts[index]
+                        LabeledContent("第 \(index + 1) 包") {
+                            Text(ms < 0 ? "超时" : LatencyFormat.ms(ms))
+                                .foregroundStyle(ms < 0 ? Color.red : .primary)
+                        }
+                        .font(.subheadline.monospacedDigit())
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+        }
     }
 }

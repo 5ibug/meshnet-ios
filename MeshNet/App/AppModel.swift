@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 /// 设备列表里的一行。
 struct PeerItem: Identifiable, Hashable {
@@ -29,6 +30,25 @@ struct PeerItem: Identifiable, Hashable {
     /// 直连地址（如 192.168.1.8:41700）
     var directAddress: String?
     var lastSeen: Date?
+}
+
+/// 延迟检测页"其他设备之间"的一行（来自 /api/links，已去掉与本机有关的条目）。
+struct LinkItem: Identifiable, Hashable {
+    var id: String { from + ">" + to }
+    var from: String
+    var to: String
+    var fromName: String
+    var toName: String
+    var direct: Bool
+    var lan: Bool
+    /// 最近没有流量，延迟是上一次测得的
+    var idle: Bool
+    var latencyMs: Double?
+    var lossPct: Double?
+    /// 走中继时经过的中继名称
+    var relay: String?
+    /// 测量方上报的时间
+    var updated: Date?
 }
 
 /// 本机信息。
@@ -72,6 +92,32 @@ final class AppModel: ObservableObject {
     /// 是否显示应用内浏览器（登录授权页）。登录成功后自动关闭。
     @Published var showAuthBrowser = false
 
+    // 消息中心
+    /// 全部公告（新的在前）
+    @Published private(set) var messages: [MeshMessage] = []
+    @Published private(set) var unreadCount = 0
+    /// 当前要弹窗确认的强制公告（一次一条，acknowledgePopup 后显示下一条）
+    @Published private(set) var popup: MeshMessage?
+    /// 读取消息出错（旧服务器为"服务器版本较旧，不支持消息中心"）
+    @Published private(set) var messagesError: String?
+    /// 服务器支持消息中心（旧服务器隐藏入口）
+    @Published private(set) var messagesSupported = true
+
+    // 延迟检测
+    /// 本机到各设备的检测结果，键为设备虚拟 IP（出错时 PingResult.error 有说明）
+    @Published private(set) var pingResults: [String: PingResult] = [:]
+    /// 正在检测的设备虚拟 IP
+    @Published private(set) var pinging: Set<String> = []
+    /// 是否在逐台检测全部设备
+    @Published private(set) var pingingAll = false
+    /// 其他设备之间的连接
+    @Published private(set) var links: [LinkItem] = []
+    @Published private(set) var linksError: String?
+    @Published private(set) var linksLoading = false
+
+    /// 问题反馈地址
+    let feedbackURL = MeshLinks.feedback
+
     /// 设备名（登录时上报，之后作为 VPN 配置参数）
     @Published var hostname: String {
         didSet { UserDefaults.standard.set(hostname, forKey: "hostname") }
@@ -90,6 +136,8 @@ final class AppModel: ObservableObject {
     private var tunnelStatus: TunnelStatus?
     private var isActive = true
     private let demo: Bool
+    private var messagesTask: Task<Void, Never>?
+    private var messagesLoadedAt: Date?
 
     init() {
         let defaults = UserDefaults.standard
@@ -110,6 +158,8 @@ final class AppModel: ObservableObject {
     /// 启动时调用一次。
     func start() async {
         if demo { loadDemo(); return }
+        // 设备标识写入 App Group，扩展读同一个值交给 Go 核心
+        if let id = UIDevice.current.identifierForVendor?.uuidString { MachineID.store(id) }
         await tunnel.load()
         tunnelChanged(tunnel.status)
         let st = try? MeshState.load()
@@ -117,6 +167,7 @@ final class AppModel: ObservableObject {
             phase = .loggedIn
             selfInfo = SelfInfo(name: hostname, ip: "", dnsName: nil, user: st.user, server: st.server)
             restartPolling()
+            refreshMessages()
         } else {
             phase = .needsLogin
         }
@@ -125,7 +176,13 @@ final class AppModel: ObservableObject {
     /// 前后台切换：后台时停止轮询，省电省流量。
     func setActive(_ active: Bool) {
         isActive = active
-        if active { restartPolling() } else { pollTask?.cancel() }
+        if active {
+            restartPolling()
+            // 回到前台时刷新公告（最多每分钟一次）
+            if messagesLoadedAt.map({ Date().timeIntervalSince($0) > 60 }) ?? true { refreshMessages() }
+        } else {
+            pollTask?.cancel()
+        }
     }
 
     /// 发起浏览器授权登录。
@@ -143,6 +200,7 @@ final class AppModel: ObservableObject {
                 selfInfo = SelfInfo(name: name, ip: "", dnsName: nil, user: st.user, server: st.server)
                 phase = .loggedIn
                 restartPolling()
+                refreshMessages()
             } catch is CancellationError {
             } catch {
                 showAuthBrowser = false
@@ -193,11 +251,162 @@ final class AppModel: ObservableObject {
             tunnelStatus = nil
             peers = []
             selfInfo = nil
+            messages = []
+            unreadCount = 0
+            popup = nil
+            pingResults = [:]
+            links = []
             phase = .needsLogin
         }
     }
 
     func dismissError() { errorMessage = nil }
+
+    // MARK: - 消息中心
+
+    /// 后台刷新公告列表（启动、登录、回到前台、扩展报告未读数变化时调用）。
+    func refreshMessages() {
+        guard !demo, phase == .loggedIn else { return }
+        messagesTask?.cancel()
+        messagesTask = Task { await loadMessages() }
+    }
+
+    /// 读取公告列表，并决定要弹出的强制公告。
+    func loadMessages() async {
+        if demo { return }
+        guard let st = try? MeshState.load(), st.isLoggedIn else { return }
+        do {
+            apply(try await ControlAPI(server: st.server).fetchMessages(token: st.token))
+            messagesError = nil
+            messagesSupported = true
+        } catch ControlError.unsupported {
+            messagesSupported = false
+            messagesError = ControlError.unsupported.localizedDescription
+        } catch is CancellationError {
+        } catch {
+            if (error as? URLError)?.code == .cancelled { return }
+            messagesError = error.localizedDescription
+            handle(error)
+        }
+    }
+
+    /// 打开消息中心后调用：把未读的普通消息标为已读（只传具体 ID，强制公告仍要弹窗确认）。
+    func markNoticesRead() async {
+        let ids = messages.filter { !$0.read && !$0.isPopup }.map(\.id)
+        guard !ids.isEmpty else { return }
+        if demo {
+            messages = messages.map { m in var m = m; if ids.contains(m.id) { m.read = true }; return m }
+            unreadCount = messages.filter { !$0.read }.count
+            return
+        }
+        await markRead(ids)
+    }
+
+    /// 弹窗里点"知道了"：标记这条强制公告已读，再显示下一条。
+    func acknowledgePopup() async {
+        guard let p = popup else { return }
+        popup = nil
+        if demo {
+            messages = messages.map { m in var m = m; if m.id == p.id { m.read = true }; return m }
+            unreadCount = messages.filter { !$0.read }.count
+            popup = messages.first { $0.isPopup && !$0.read }
+            return
+        }
+        await markRead([p.id])
+    }
+
+    private func markRead(_ ids: [Int64]) async {
+        guard let st = try? MeshState.load(), st.isLoggedIn else { return }
+        let api = ControlAPI(server: st.server)
+        do {
+            try await api.markMessagesRead(token: st.token, ids: ids)
+            apply(try await api.fetchMessages(token: st.token))
+        } catch {
+            messagesError = error.localizedDescription
+            handle(error)
+        }
+    }
+
+    private func apply(_ r: MessagesResponse) {
+        messages = r.messages ?? []
+        unreadCount = r.unread
+        messagesLoadedAt = Date()
+        // 一次一条：正在显示的那条确认前不换
+        if popup == nil || !(messages.contains { $0.id == popup?.id && !$0.read }) {
+            popup = messages.last { $0.isPopup && !$0.read } // 最早的先弹
+        }
+    }
+
+    // MARK: - 延迟检测
+
+    /// 实时检测本机到这台设备的延迟（在扩展里执行，约 2～4 秒）。
+    func ping(_ peer: PeerItem) async {
+        guard !peer.ip.isEmpty, !pinging.contains(peer.ip) else { return }
+        pinging.insert(peer.ip)
+        defer { pinging.remove(peer.ip) }
+        if demo {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            pingResults[peer.ip] = Self.demoPing(peer)
+            return
+        }
+        guard vpn == .connected else {
+            pingResults[peer.ip] = Self.pingError(peer, "VPN 未连接")
+            return
+        }
+        do {
+            let data = try await tunnel.send(.ping(peer.ip))
+            if let data, let r = try? MeshJSON.decoder.decode(PingResult.self, from: data) {
+                pingResults[peer.ip] = r
+            } else {
+                let msg = data.flatMap { try? JSONDecoder().decode([String: String].self, from: $0)["error"] } ?? "没有检测结果"
+                pingResults[peer.ip] = Self.pingError(peer, msg)
+            }
+        } catch {
+            pingResults[peer.ip] = Self.pingError(peer, error.localizedDescription)
+        }
+    }
+
+    /// 逐台检测全部在线设备（不并发）。
+    func pingAll() async {
+        guard !pingingAll else { return }
+        pingingAll = true
+        defer { pingingAll = false }
+        for p in peers where p.online {
+            if Task.isCancelled { break }
+            await ping(p)
+        }
+    }
+
+    /// 读取其他设备之间的连接（去掉与本机有关的条目）。
+    func loadLinks() async {
+        if demo { loadDemoLinks(); return }
+        guard let st = try? MeshState.load(), st.isLoggedIn else { return }
+        linksLoading = true
+        defer { linksLoading = false }
+        do {
+            let r = try await ControlAPI(server: st.server).fetchLinks(token: st.token)
+            let devices = r.devices ?? []
+            let selfID = tunnelStatus?.selfNode?.id ?? netmap?.selfNode.id
+                ?? devices.first { !(selfInfo?.ip ?? "").isEmpty && $0.ip == selfInfo?.ip }?.id
+            let names = Dictionary(devices.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+            links = (r.links ?? []).filter { $0.from != selfID && $0.to != selfID }.map { l in
+                LinkItem(from: l.from, to: l.to, fromName: names[l.from] ?? l.from, toName: names[l.to] ?? l.to,
+                         direct: l.direct, lan: l.lan ?? false, idle: l.idle ?? false, latencyMs: l.latencyMs,
+                         lossPct: l.lossPct, relay: l.relay, updated: Self.valid(l.updated))
+            }.sorted { ($0.fromName, $0.toName) < ($1.fromName, $1.toName) }
+            linksError = nil
+        } catch ControlError.server(404, _) {
+            linksError = "服务器版本较旧，不支持查看其他设备之间的连接"
+        } catch {
+            linksError = error.localizedDescription
+            handle(error)
+        }
+    }
+
+    private static func pingError(_ peer: PeerItem, _ msg: String) -> PingResult {
+        PingResult(peer: peer.name, ip: peer.ip, sent: 0, recv: 0, rtts: nil, lossPct: 100,
+                   path: peer.online ? "relay" : "offline", error: msg)
+    }
 
     /// 下拉刷新。
     func refresh() async {
@@ -236,8 +445,11 @@ final class AppModel: ObservableObject {
             pollTask = Task { [tunnel] in
                 while !Task.isCancelled {
                     if let s = await tunnel.fetchStatus() {
+                        let before = (tunnelStatus?.unread, tunnelStatus?.popups?.map(\.id))
                         tunnelStatus = s
                         rebuild()
+                        // 核心每 15 分钟刷新一次公告；数量变了就重新读取列表（决定弹窗和未读数）
+                        if before.0 != s.unread || before.1 != s.popups?.map(\.id) { refreshMessages() }
                     }
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
                 }
@@ -341,6 +553,41 @@ final class AppModel: ObservableObject {
             PeerItem(name: "office-pc", dnsName: "office-pc.mesh", ip: "10.88.0.7", os: "windows", online: true, path: .direct, latencyMs: 12.9, directAddress: "203.0.113.8:41700", lastSeen: now),
             PeerItem(name: "old-laptop", dnsName: "old-laptop.mesh", ip: "10.88.0.9", os: "linux", online: false, path: .offline, latencyMs: nil, directAddress: nil, lastSeen: now.addingTimeInterval(-86400 * 3)),
         ]
+        let day: TimeInterval = 86400
+        messages = [
+            MeshMessage(id: 3, kind: "popup", title: "服务器维护通知",
+                        body: "本周六 02:00–04:00 升级服务器，期间中继可能断开几分钟。\n已建立的直连不受影响。",
+                        time: now.addingTimeInterval(-3600), read: false),
+            MeshMessage(id: 2, kind: "notice", title: "0.7.0 新功能",
+                        body: "新增消息中心、延迟检测和问题反馈入口。\n在设备列表左滑可以测延迟。",
+                        time: now.addingTimeInterval(-day), read: false),
+            MeshMessage(id: 1, kind: "notice", title: "欢迎使用 MeshNet",
+                        body: "有问题可以在设置里点\u{201C}问题反馈\u{201D}。", time: now.addingTimeInterval(-day * 10), read: true),
+        ]
+        unreadCount = 2
+        if !ProcessInfo.processInfo.arguments.contains("-MeshDemoNoPopup") { popup = messages[0] }
+        pingResults["10.88.0.2"] = Self.demoPing(peers[0])
         phase = .loggedIn
+    }
+
+    private static func demoPing(_ p: PeerItem) -> PingResult {
+        let lan = p.lan, relay = p.path == .relay
+        let base = lan ? 3.8 : relay ? 41.0 : 13.0
+        let rtts = [base + 0.4, base - 0.3, base + 1.1, base, base + 0.2]
+        return PingResult(peer: p.name, ip: p.ip, sent: 5, recv: 5, rtts: rtts, minMs: rtts.min(), avgMs: base + 0.28,
+                          maxMs: rtts.max(), lossPct: 0, path: relay ? "relay" : "direct",
+                          addr: p.directAddress, lan: lan, relay: relay ? "上海" : nil, error: nil)
+    }
+
+    private func loadDemoLinks() {
+        let now = Date()
+        links = [
+            LinkItem(from: "a", to: "b", fromName: "mac-mini", toName: "nas", direct: true, lan: true, idle: false,
+                     latencyMs: 1.9, lossPct: 0, relay: nil, updated: now.addingTimeInterval(-40)),
+            LinkItem(from: "a", to: "c", fromName: "mac-mini", toName: "office-pc", direct: false, lan: false, idle: false,
+                     latencyMs: nil, lossPct: nil, relay: "上海", updated: now.addingTimeInterval(-40)),
+            LinkItem(from: "c", to: "b", fromName: "office-pc", toName: "nas", direct: true, lan: false, idle: true,
+                     latencyMs: 27.5, lossPct: 0, relay: nil, updated: now.addingTimeInterval(-600)),
+        ]
     }
 }
