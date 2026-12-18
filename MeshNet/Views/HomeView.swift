@@ -3,9 +3,10 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.copyText) private var copyText
+    @State private var path = NavigationPath()
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 Section {
                     ConnectionCard()
@@ -114,7 +115,31 @@ struct HomeView: View {
             .navigationDestination(for: String.self) { id in
                 PeerDetailView(id: id)
             }
+            .navigationDestination(for: DemoScreen.self) { screen in
+                switch screen {
+                case .messages: MessagesView()
+                case .latency: LatencyView()
+                case .account: AccountView()
+                }
+            }
         }
+        .onAppear(perform: openDemoScreen)
+    }
+
+    /// 截图用（仅 DEBUG）：启动参数 -MeshDemoScreen messages|latency|account|<设备 IP> 直接打开对应页面。
+    enum DemoScreen: Hashable { case messages, latency, account }
+
+    private func openDemoScreen() {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        guard path.isEmpty, let i = args.firstIndex(of: "-MeshDemoScreen"), i + 1 < args.count else { return }
+        switch args[i + 1] {
+        case "messages": path.append(DemoScreen.messages)
+        case "latency": path.append(DemoScreen.latency)
+        case "account": path.append(DemoScreen.account)
+        case let id: path.append(id)
+        }
+        #endif
     }
 
     @ViewBuilder

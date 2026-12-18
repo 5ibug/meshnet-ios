@@ -566,7 +566,7 @@ final class AppModel: ObservableObject {
         ]
         unreadCount = 2
         if !ProcessInfo.processInfo.arguments.contains("-MeshDemoNoPopup") { popup = messages[0] }
-        pingResults["10.88.0.2"] = Self.demoPing(peers[0])
+        for p in peers where p.online { pingResults[p.ip] = Self.demoPing(p) }
         phase = .loggedIn
     }
 
