@@ -110,6 +110,7 @@ struct AnnouncementView: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .font(.headline)
+            .foregroundStyle(Color(uiColor: .systemBackground)) // 深色模式下强调色较浅，文字用黑色
             .padding(24)
         }
         .frame(maxWidth: 560)
