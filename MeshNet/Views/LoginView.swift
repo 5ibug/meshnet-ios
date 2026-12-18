@@ -1,13 +1,27 @@
 import SwiftUI
 
+/// MeshNet 的 logo，与主仓库 docs/images/logo.svg 相同（40×40 坐标系）。
 struct BrandIcon: View {
+    var size: CGFloat = 76
+
     var body: some View {
-        Image(systemName: "point.3.connected.trianglepath.dotted")
-            .font(.system(size: 40, weight: .medium))
-            .foregroundStyle(Color(uiColor: .systemBackground))
-            .frame(width: 76, height: 76)
-            .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 20))
-            .accessibilityHidden(true)
+        Canvas { ctx, canvas in
+            let k = canvas.width / 40
+            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
+            ctx.fill(Path(roundedRect: CGRect(origin: .zero, size: canvas), cornerRadius: 11 * k, style: .continuous),
+                     with: .color(Color(red: 0x28 / 255, green: 0x59 / 255, blue: 0xed / 255)))
+            var lines = Path()
+            lines.addLines([pt(20, 8), pt(8.8, 26), pt(20, 32), pt(31.2, 26)])
+            lines.closeSubpath()
+            lines.addLines([pt(9, 26), pt(20, 21), pt(31, 26)])
+            lines.addLines([pt(20, 8), pt(20, 21)])
+            ctx.stroke(lines, with: .color(.white), style: StrokeStyle(lineWidth: 2.2 * k, lineJoin: .round))
+            for (x, y, r) in [(20.0, 9.0, 3.6), (9.0, 26.0, 3.6), (31.0, 26.0, 3.6), (20.0, 21.0, 3.0)] {
+                ctx.fill(Path(ellipseIn: CGRect(x: (x - r) * k, y: (y - r) * k, width: 2 * r * k, height: 2 * r * k)), with: .color(.white))
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 

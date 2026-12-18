@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/icon.png" width="88" alt="MeshNet">
+<img src="docs/images/logo.svg" width="88" alt="MeshNet">
 
 # MeshNet for iOS
 
